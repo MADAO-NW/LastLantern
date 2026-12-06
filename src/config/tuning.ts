@@ -2,7 +2,7 @@
 // 单位：像素 px、毫秒 ms、像素/秒 px/s。
 export const TUNING = {
     // 局
-    runSeconds: 90,
+    runSeconds: 360,
     maxEnemies: 60,
     spawnMinDistance: 120,
 

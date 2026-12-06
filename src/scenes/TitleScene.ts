@@ -47,7 +47,6 @@ export class TitleScene extends Phaser.Scene {
         this.texts.start.setText(t('title.start'));
         this.texts.controls.setText(t('title.controls'));
         this.texts.language.setText(t('title.language', { language: t('language.name') }));
-        document.title = t('game.title');
     }
 
     private startRun(): void {

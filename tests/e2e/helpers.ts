@@ -119,3 +119,11 @@ export async function dieByContact<T extends LiveSnap & { hp?: number }>(page: P
     }
     return snapshot<T>(page);
 }
+
+/**
+ * 按 Esc 打开暂停菜单，并越过菜单的 120ms 防误触窗口。
+ */
+export async function openPauseMenu(page: Page): Promise<void> {
+    await press(page, 'Escape');
+    await advance(page, 200);
+}

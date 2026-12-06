@@ -16,9 +16,9 @@ const snap = (page: Page) => snapshot<Snap>(page);
 
 const runUntil = (page: Page, phases: string[], untilMs: number, stepMs = 1000) => runUntilShared<Snap>(page, phases, untilMs, stepMs);
 
-test('extract-win：默认 90 秒局，到点铃响开门，走进梯门获胜，结算可重开', async ({ page }) => {
+test('extract-win：90 秒局，到点铃响开门，走进梯门获胜，结算可重开', async ({ page }) => {
     test.setTimeout(180_000);
-    const errors = await openGame(page, { skipTitle: true, invincible: true });
+    const errors = await openGame(page, { skipTitle: true, invincible: true, runSeconds: 90 });
     const s0 = await snap(page);
     expect(s0.runSeconds).toBe(90);
 

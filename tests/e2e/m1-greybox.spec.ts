@@ -3,7 +3,7 @@ import { advance, dieByContact, expectNoErrors, hold, openGame, press, snapshot 
 
 interface Snap {
     phase: string;
-    player: { x: number; y: number; vx: number; vy: number };
+    player: { x: number; y: number; vx: number; vy: number; body: { x: number; y: number; w: number; h: number } };
     players: number;
     enemies: { id: number; x: number; y: number }[];
     shotsFired: number;
@@ -57,15 +57,15 @@ test('movement：四向与斜向等速，贴墙不出界', async ({ page }) => {
     expect(Math.abs(straight - SPEED)).toBeLessThanOrEqual(SPEED * 0.1);
     expect(Math.abs(diagonal - SPEED)).toBeLessThanOrEqual(SPEED * 0.1);
 
-    // 持续向角落按住，玩家必须仍在矿厅内
+    // 持续向角落按住，矿工的碰撞体必须仍在矿厅可行走区域（x 16–464，y 32–254）内
     await hold(page, ['a', 'w'], 5000);
-    const p = (await snapshot<Snap>(page)).player;
+    const p = (await snapshot<Snap>(page)).player.body;
     expect(p.x).toBeGreaterThanOrEqual(16);
     expect(p.y).toBeGreaterThanOrEqual(32);
     await hold(page, ['d', 's'], 8000);
-    const q = (await snapshot<Snap>(page)).player;
-    expect(q.x).toBeLessThanOrEqual(480 - 16);
-    expect(q.y).toBeLessThanOrEqual(270 - 16);
+    const q = (await snapshot<Snap>(page)).player.body;
+    expect(q.x + q.w).toBeLessThanOrEqual(480 - 16);
+    expect(q.y + q.h).toBeLessThanOrEqual(270 - 16);
     expectNoErrors(errors);
 });
 
