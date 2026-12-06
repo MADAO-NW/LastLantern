@@ -21,17 +21,23 @@ export class Charger extends Enemy {
     think(target: Vec, now: number, dtMs: number, separation: Vec): void {
         this.updateFlash(now);
         const t = this.tuning();
+        // 固定步长物理：高刷新率显示器上有些帧物理不步进，此时位移为 0 不代表撞墙，
+        // 只在物理真的推进过的帧才把位移交给冲锋状态机
+        const stepped = this.scene.physics.world.stepsLastFrame > 0;
         const moved = distance(this, this.lastPos);
         this.lastPos = { x: this.x, y: this.y };
         const prevMode = this.ai.mode;
-        this.ai = stepCharger(this.ai, dtMs, distance(this, target), directionTo(this, target), moved, t);
+        this.ai = stepped || this.ai.mode !== 'charge'
+            ? stepCharger(this.ai, dtMs, distance(this, target), directionTo(this, target), moved, t)
+            : { ...this.ai, timeInMode: this.ai.timeInMode + dtMs };
         const mode = this.ai.mode;
 
         if (mode !== prevMode) this.onModeChanged(prevMode, mode);
         this.drawTelegraph(t);
 
         if (mode === 'windup' || mode === 'recover') {
-            this.setVelocity(0, 0);
+            // 蓄力与硬直时原地不动，但被击退时让击退速度生效（只有冲刺中免疫击退）
+            if (now >= this.knockUntil) this.setVelocity(0, 0);
             return;
         }
         if (mode === 'charge') {

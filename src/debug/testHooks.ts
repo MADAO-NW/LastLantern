@@ -45,8 +45,12 @@ export function installTestHooks(game: Phaser.Game): void {
         }),
         renderer: () => (game.renderer.type === 2 ? 'WEBGL' : 'CANVAS'),
         fontReady: () => document.fonts.check(`12px ${FONT_FAMILY}`, '矿灯'),
-        pickUpgrade: (index) => runHooks?.pickUpgrade(index),
-        setPlayerPosition: (x, y) => runHooks?.setPlayerPosition(x, y)
+        pickUpgrade: (index) => {
+            runHooks?.pickUpgrade(index);
+        },
+        setPlayerPosition: (x, y) => {
+            runHooks?.setPlayerPosition(x, y);
+        }
     };
     window.__LL__ = hooks;
     // BootScene 完成字体与图集加载后写入 booted，此时测试才能开始断言

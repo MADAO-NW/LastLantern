@@ -8,7 +8,7 @@ interface Snap {
     volume: number;
     locale: string;
     player: { x: number; y: number };
-    enemies: { id: number; kind: string; x: number; y: number; state: string }[];
+    enemies: { id: number; kind: string; x: number; y: number; state: string; bounded: boolean }[];
     peakEnemies: number;
     runSeconds: number;
     lift: { x: number; y: number };
@@ -182,8 +182,8 @@ test('charger：冲锋怪先停顿并显示轨迹，再沿锁定方向冲刺，�
             seen.add(c.state);
             if (c.state === 'windup') {
                 windupFrames++;
-                // 蓄力期间原地不动
-                if (windupPos) expect({ x: c.x, y: c.y }).toEqual(windupPos);
+                // 蓄力期间原地不动（矿工站着不放灯，火星击退只有 60，允许 3px 内的抖动）
+                if (windupPos) expect(Math.hypot(c.x - windupPos.x, c.y - windupPos.y)).toBeLessThanOrEqual(3);
                 else {
                     windupPos = { x: c.x, y: c.y };
                     const len = Math.hypot(s.player.x - c.x, s.player.y - c.y);
@@ -202,6 +202,40 @@ test('charger：冲锋怪先停顿并显示轨迹，再沿锁定方向冲刺，�
     const len = Math.hypot(moved.x, moved.y);
     expect(len).toBeGreaterThan(20);
     expect((moved.x / len) * lockedDir!.x + (moved.y / len) * lockedDir!.y).toBeGreaterThan(0.95);
+    expectNoErrors(errors);
+});
+
+test('bounds：贴墙放灯把怪群推向墙边，没有敌人离开矿厅', async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = await openGame(page, { skipTitle: true, invincible: true });
+    // 矿工贴着下墙中间，怪群围上来后放灯：击退方向大多朝向墙外。跑 60 秒游戏时间
+    const outside: string[] = [];
+    let placed = 0;
+    for (let t = 0; t < 1200; t++) {
+        const s = await snap(page);
+        if (s.elapsedMs > 60_000 || outside.length > 0) break;
+        if (s.phase === 'levelup') {
+            await chooseUpgrade(page);
+            continue;
+        }
+        for (const e of s.enemies) {
+            // 所有敌人的 body 都必须受世界边界约束（加入物理组时容易被组默认值覆盖）
+            if (!e.bounded) outside.push(`${e.kind}#${e.id} 未受边界约束`);
+            if (e.x < 16 || e.x > 464 || e.y < 32 || e.y > 254) outside.push(`${e.kind}#${e.id}@${e.x},${e.y}`);
+        }
+        if (s.lantern.state === 'held_full' && s.enemies.length >= 4) {
+            await press(page, ' ');
+            placed++;
+        } else if (s.lantern.state === 'placed_spent') {
+            await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [s.lantern.x, s.lantern.y]);
+            await advance(page, 16);
+            await press(page, ' ');
+        }
+        await page.evaluate(() => window.__LL__!.setPlayerPosition(240, 244));
+        await advance(page, 100);
+    }
+    expect(outside).toEqual([]);
+    expect(placed).toBeGreaterThanOrEqual(3);
     expectNoErrors(errors);
 });
 

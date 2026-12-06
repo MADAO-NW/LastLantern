@@ -60,4 +60,18 @@ describe('chargerAi', () => {
         s = stepCharger(s, 16, 50, right, 0, T);
         expect(s.mode).toBe('recover');
     });
+
+    it('120Hz：物理隔帧步进时，只把步进帧的位移交给状态机，冲刺仍能冲满距离', () => {
+        // 模拟 Charger.think 在 120Hz 下的调用：每两帧只有一帧物理推进（位移 260×1/60），另一帧不调用 charge 判定
+        let s: ChargerState = { ...initialCharger(), mode: 'charge', dir: right };
+        const perStep = 260 / 60;
+        let frames = 0;
+        while (s.mode === 'charge' && frames < 200) {
+            frames++;
+            if (frames % 2 === 0) s = stepCharger(s, 1000 / 60, 50, right, perStep, T);
+            else s = { ...s, timeInMode: s.timeInMode + 1000 / 120 };
+        }
+        expect(s.mode).toBe('recover');
+        expect(s.traveled).toBeGreaterThanOrEqual(150);
+    });
 });

@@ -90,13 +90,17 @@ test('lantern：击退波伤害并推开半径内的敌人', async ({ page }) =>
     const s0 = await snap(page);
     expect(s0.enemies.length).toBeGreaterThan(0);
     const enemy = s0.enemies[0];
-    // 把矿工摆到敌人旁 30px（朝矿厅中心方向），在开火之前立即放灯
+    // 把矿工摆到敌人外侧 30px（靠墙一侧），放灯后击退方向朝向矿厅中央、不会被墙挡住
     const cx = 240;
     const cy = 150;
     const len = Math.hypot(cx - enemy.x, cy - enemy.y);
-    const px = enemy.x + ((cx - enemy.x) / len) * 30;
-    const py = enemy.y + ((cy - enemy.y) / len) * 30;
-    await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [px, py]);
+    const ux = (cx - enemy.x) / len;
+    const uy = (cy - enemy.y) / len;
+    // 敌人先往中央挪一段，留出矿工站在它外侧的空间
+    await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [enemy.x + ux * 80, enemy.y + uy * 80]);
+    await advance(page, 600);
+    const mid = (await snap(page)).enemies.find((e) => e.id === enemy.id)!;
+    await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [mid.x - ux * 30, mid.y - uy * 30]);
     await advance(page, 16);
     const before = await snap(page);
     const target = before.enemies.find((e) => e.id === enemy.id)!;

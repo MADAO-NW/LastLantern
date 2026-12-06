@@ -54,7 +54,7 @@ export class ResultScene extends Phaser.Scene {
         const armedAt = this.game.loop.time + 300;
         const kb = this.input.keyboard!;
         kb.on('keydown', (event: KeyboardEvent) => {
-            if (this.game.loop.time < armedAt) return;
+            if (this.game.loop.time < armedAt || event.repeat) return;
             if (event.key === 'r' || event.key === 'R' || event.key === 'Enter') this.retry();
             else if (event.key === 'Escape') this.quit();
         });

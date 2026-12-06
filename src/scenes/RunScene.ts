@@ -69,7 +69,9 @@ export class RunScene extends Phaser.Scene {
         this.options = this.registry.get('options') as LaunchOptions;
         this.base = { ...TUNING };
         if (this.options.runSeconds) this.base.runSeconds = this.options.runSeconds;
-        this.rng = createRng(this.options.seed || `${Date.now()}`);
+        // 正式版每局使用新种子；测试构建可通过 ?seed= 固定
+        const seed = this.options.seed || `${Date.now()}`;
+        this.rng = createRng(seed);
         this.run = createRunState(this.base);
         this.tuning = applyUpgrades(this.base, this.run.levels);
         this.now = 0;
@@ -87,7 +89,7 @@ export class RunScene extends Phaser.Scene {
         this.physics.world.setBounds(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
         this.physics.resume();
         // 地图使用独立的随机源，保证刷怪随机序列不受地砖数量影响
-        const arena = buildArena(this, createRng(`${this.options.seed}-map`));
+        const arena = buildArena(this, createRng(`${seed}-map`));
         this.liftZone = arena.liftZone;
         this.liftLeaf = arena.liftLeaf;
         this.liftGlow = arena.liftGlow;
@@ -95,7 +97,8 @@ export class RunScene extends Phaser.Scene {
         this.input2 = new InputSystem(this);
         this.player = new Player(this, GAME_WIDTH / 2, GAME_HEIGHT / 2 + TILE * 2);
         this.lantern = new Lantern(this, 'atlas', 'flask_yellow');
-        this.enemies = this.physics.add.group({ runChildUpdate: false });
+        // collideWorldBounds 必须写在组配置里：加入物理组时会用组默认值覆盖成员 body 的设置
+        this.enemies = this.physics.add.group({ runChildUpdate: false, collideWorldBounds: true });
         this.sparks = this.physics.add.group({ classType: Spark, maxSize: this.base.maxSparks, runChildUpdate: false });
         this.shards = this.physics.add.group({ classType: XpShard, maxSize: this.base.maxShards, runChildUpdate: false });
 
@@ -117,8 +120,9 @@ export class RunScene extends Phaser.Scene {
 
         // 暂停：Esc / P；标签页隐藏或窗口失焦时自动暂停
         const kb = this.input.keyboard!;
-        kb.on('keydown-ESC', () => this.openPause());
-        kb.on('keydown-P', () => this.openPause());
+        // 忽略按住不放产生的自动重复，避免暂停菜单反复开关
+        kb.on('keydown-ESC', (event: KeyboardEvent) => !event.repeat && this.openPause());
+        kb.on('keydown-P', (event: KeyboardEvent) => !event.repeat && this.openPause());
         const autoPause = () => this.openPause();
         this.game.events.on(Phaser.Core.Events.HIDDEN, autoPause);
         this.game.events.on(Phaser.Core.Events.BLUR, autoPause);
@@ -127,7 +131,10 @@ export class RunScene extends Phaser.Scene {
             registerRunHooks({
                 snapshot: () => this.snapshot(),
                 pickUpgrade: (index) => (this.scene.get('LevelUpScene') as LevelUpScene).pick(index),
-                setPlayerPosition: (x, y) => this.player.setPosition(x, y)
+                // 用花括号丢弃 setPosition 的返回值（精灵对象），否则 Playwright 会尝试序列化整个对象图
+                setPlayerPosition: (x, y) => {
+                    this.player.setPosition(x, y);
+                }
             });
         }
         this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -536,7 +543,8 @@ export class RunScene extends Phaser.Scene {
             x: Math.round(e.x),
             y: Math.round(e.y),
             state: e.aiState(),
-            hp: e.hp
+            hp: e.hp,
+            bounded: e.body.collideWorldBounds
         }));
         return {
             elapsedMs: Math.round(this.run.elapsedMs),

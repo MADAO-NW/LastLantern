@@ -32,9 +32,10 @@ export class TitleScene extends Phaser.Scene {
         this.events.once(Phaser.Scenes.Events.SHUTDOWN, unsubscribe);
 
         const keyboard = this.input.keyboard!;
-        keyboard.on('keydown-ENTER', () => this.startRun());
-        keyboard.on('keydown-SPACE', () => this.startRun());
-        keyboard.on('keydown-L', () => {
+        keyboard.on('keydown-ENTER', (event: KeyboardEvent) => !event.repeat && this.startRun());
+        keyboard.on('keydown-SPACE', (event: KeyboardEvent) => !event.repeat && this.startRun());
+        keyboard.on('keydown-L', (event: KeyboardEvent) => {
+            if (event.repeat) return;
             setLocale(nextLocale(getLocale()));
             persistSettings(this.registry);
         });

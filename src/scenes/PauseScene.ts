@@ -65,7 +65,7 @@ export class PauseScene extends Phaser.Scene {
         // 打开菜单的那次按键不能同时把菜单关掉
         const armedAt = this.game.loop.time + 120;
         this.input.keyboard!.on('keydown', (event: KeyboardEvent) => {
-            if (this.game.loop.time < armedAt) return;
+            if (this.game.loop.time < armedAt || event.repeat) return;
             switch (event.key) {
                 case 'Escape':
                 case 'p':
