@@ -8,6 +8,8 @@ import type { LaunchOptions } from '../core/launchOptions';
 import { Player } from '../entities/Player';
 import { Crawler, resetEnemyIds } from '../entities/Crawler';
 import { Spark } from '../entities/Spark';
+import { Lantern } from '../entities/Lantern';
+import type { LanternEffect } from '../core/lanternState';
 import { InputSystem } from '../systems/InputSystem';
 import { TimerRegistry } from '../systems/TimerRegistry';
 import { createBlockTextures } from '../ui/blockTextures';
@@ -26,6 +28,9 @@ export class RunScene extends Phaser.Scene {
     private enemies: Phaser.Physics.Arcade.Group;
     private sparks: Phaser.Physics.Arcade.Group;
     private walls: Phaser.Physics.Arcade.StaticGroup;
+    private lantern: Lantern;
+    // 本局矿灯统计：放下次数、取回次数、脉冲次数、脉冲击杀
+    private lanternStats = { placed: 0, retrieved: 0, pulses: 0, pulseKills: 0, pulseHits: 0 };
     // 射击累加器：持灯期间累计时间，满一个射击间隔就尝试开火
     private fireAccumulator = 0;
     // 本局局内时间（ms），所有实体计时以此为准
@@ -43,6 +48,7 @@ export class RunScene extends Phaser.Scene {
         this.run = createRunState(this.tuning);
         this.now = 0;
         this.fireAccumulator = 0;
+        this.lanternStats = { placed: 0, retrieved: 0, pulses: 0, pulseKills: 0, pulseHits: 0 };
         this.timers = new TimerRegistry(this);
         resetEnemyIds();
         createBlockTextures(this);
@@ -52,6 +58,7 @@ export class RunScene extends Phaser.Scene {
 
         this.input2 = new InputSystem(this);
         this.player = new Player(this, GAME_WIDTH / 2, GAME_HEIGHT / 2 + TILE * 2, 'block-player');
+        this.lantern = new Lantern(this, 'block-lantern');
         this.enemies = this.physics.add.group({ runChildUpdate: false });
         this.sparks = this.physics.add.group({ classType: Spark, maxSize: this.tuning.maxSparks, runChildUpdate: false });
 
@@ -99,8 +106,64 @@ export class RunScene extends Phaser.Scene {
             (obj as Crawler).chase(this.player, this.now, this.tuning.crawlerSpeed);
         }
 
-        this.updateFiring(dt);
+        this.updateLantern(dt);
+        if (this.lantern.held) this.updateFiring(dt);
+        else this.fireAccumulator = 0;
         this.updateSparks();
+        this.lantern.render(this.player, this.tuning.pulseRadius, this.now, this.tuning.pulseCount);
+    }
+
+    /**
+     * 推进矿灯状态机：先处理本帧的空格，再推进计时；把状态机产出的效果落到场景上。
+     */
+    private updateLantern(dt: number): void {
+        const effects: LanternEffect[] = [];
+        if (this.input2.spacePressed()) {
+            const dist = distance(this.player, this.lantern.pos);
+            effects.push(...this.lantern.step({ type: 'space', distanceToLantern: dist }, this.tuning, this.player));
+        }
+        effects.push(...this.lantern.step({ type: 'tick', dtMs: dt }, this.tuning, this.player));
+        for (const effect of effects) this.applyLanternEffect(effect);
+    }
+
+    private applyLanternEffect(effect: LanternEffect): void {
+        switch (effect.type) {
+            case 'placed':
+                this.lanternStats.placed++;
+                break;
+            case 'pulse':
+                this.firePulse();
+                break;
+            case 'retrieved':
+                this.lanternStats.retrieved++;
+                break;
+            case 'noCharge':
+                this.lantern.flashNoCharge();
+                break;
+            case 'spent':
+            case 'charged':
+            case 'tooFar':
+                break;
+        }
+    }
+
+    /**
+     * 一圈击退波：半径内每个敌人受到伤害并被沿背离灯的方向推开；同一圈对同一敌人只结算一次。
+     */
+    private firePulse(): void {
+        this.lanternStats.pulses++;
+        const radius = this.tuning.pulseRadius;
+        this.lantern.showPulse(radius);
+        const center = this.lantern.pos;
+        const victims = this.enemies.getChildren().map((o) => o as Crawler).filter((e) => distance(e, center) <= radius);
+        for (const enemy of victims) {
+            this.lanternStats.pulseHits++;
+            const dead = enemy.hit(this.tuning.pulseDamage, center, this.tuning.pulseKnockback, this.now);
+            if (dead) {
+                this.lanternStats.pulseKills++;
+                this.killEnemy(enemy);
+            }
+        }
     }
 
     /**
@@ -219,6 +282,14 @@ export class RunScene extends Phaser.Scene {
             shotsFired: this.run.stats.shotsFired,
             kills: this.run.stats.kills,
             activeTimers: this.timers.count(),
+            lantern: {
+                state: this.lantern.state.mode,
+                x: Math.round(this.lantern.held ? this.player.x : this.lantern.pos.x),
+                y: Math.round(this.lantern.held ? this.player.y : this.lantern.pos.y),
+                pulsesLeft: this.lantern.state.pulsesLeft,
+                charge: Number(this.lantern.state.charge.toFixed(3))
+            },
+            lanternStats: { ...this.lanternStats },
             runSeconds: this.tuning.runSeconds
         };
     }
