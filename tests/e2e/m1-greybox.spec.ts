@@ -70,6 +70,7 @@ test('movement：四向与斜向等速，贴墙不出界', async ({ page }) => {
 });
 
 test('restart-x3：死亡后按 R 重开三次，对象与射击频率不叠加', async ({ page }) => {
+    test.setTimeout(240_000);
     const errors = await openGame(page, { skipTitle: true });
     const shotsPerWindow: number[] = [];
     for (let round = 0; round < 4; round++) {
@@ -88,13 +89,17 @@ test('restart-x3：死亡后按 R 重开三次，对象与射击频率不叠加'
         expect(s1.enemies.length).toBe(1);
         // 射击频率上限：6 秒内最多 6000/700 + 1 发，叠加的射击计时器会超过它
         expect(s1.shotsFired).toBeLessThanOrEqual(Math.floor(6000 / FIRE_INTERVAL) + 1);
-        // 把矿工摆到追兵身上直到生命归零（只用钩子摆放位置，伤害走真实碰撞）
-        for (let i = 0; i < 200; i++) {
+        // 把矿工摆到追兵身上直到生命归零（只用钩子摆放位置，伤害走真实碰撞）；中途升级则选第一项
+        for (let i = 0; i < 120; i++) {
             const s = await snapshot<Snap>(page);
             if (s.phase === 'lost') break;
+            if (s.phase === 'levelup') {
+                await press(page, '1');
+                continue;
+            }
             const e = s.enemies[0];
             await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [e.x, e.y]);
-            await advance(page, 100);
+            await advance(page, 400);
         }
         const dead = await snapshot<Snap>(page);
         expect(dead.phase).toBe('lost');

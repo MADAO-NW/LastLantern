@@ -3,22 +3,27 @@ import { TUNING, type Tuning } from '../config/tuning';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH, TILE } from '../config/display';
 import { ARENA, COLUMNS, directionTo, distance, normalizeInput, pickEdgePoint } from '../core/geometry';
 import { createRng, type Rng } from '../core/rng';
-import { createRunState, damagePlayer, tickRun, type RunState } from '../core/runState';
+import { createRunState, damagePlayer, healPlayer, tickRun, type RunState } from '../core/runState';
 import type { LaunchOptions } from '../core/launchOptions';
+import type { LanternEffect } from '../core/lanternState';
+import { addXp, allMaxed, applyUpgrades, draftUpgrades, xpToLevel, type EffectiveTuning } from '../core/upgradeDraft';
 import { Player } from '../entities/Player';
 import { Crawler, resetEnemyIds } from '../entities/Crawler';
 import { Spark } from '../entities/Spark';
 import { Lantern } from '../entities/Lantern';
-import type { LanternEffect } from '../core/lanternState';
+import { XpShard } from '../entities/XpShard';
 import { InputSystem } from '../systems/InputSystem';
 import { TimerRegistry } from '../systems/TimerRegistry';
 import { createBlockTextures } from '../ui/blockTextures';
 import { registerRunHooks } from '../debug/testHooks';
-import { HudScene } from './HudScene';
+import type { HudScene } from './HudScene';
+import type { LevelUpScene } from './LevelUpScene';
 
-// 一局玩法的编排者：创建地图与实体，驱动射击、碰撞、受伤、刷怪与结束
+// 一局玩法的编排者：创建地图与实体，驱动射击、矿灯、碰撞、受伤、经验升级、刷怪与结束
 export class RunScene extends Phaser.Scene {
-    private tuning: Tuning;
+    private base: Tuning;
+    // 叠加升级后的生效数值；每次升级后重新计算
+    private tuning: EffectiveTuning;
     private rng: Rng;
     private run: RunState;
     private options: LaunchOptions;
@@ -27,14 +32,17 @@ export class RunScene extends Phaser.Scene {
     private player: Player;
     private enemies: Phaser.Physics.Arcade.Group;
     private sparks: Phaser.Physics.Arcade.Group;
+    private shards: Phaser.Physics.Arcade.Group;
     private walls: Phaser.Physics.Arcade.StaticGroup;
     private lantern: Lantern;
-    // 本局矿灯统计：放下次数、取回次数、脉冲次数、脉冲击杀
+    // 本局矿灯统计：放下次数、取回次数、脉冲次数、脉冲命中与击杀
     private lanternStats = { placed: 0, retrieved: 0, pulses: 0, pulseKills: 0, pulseHits: 0 };
     // 射击累加器：持灯期间累计时间，满一个射击间隔就尝试开火
     private fireAccumulator = 0;
-    // 本局局内时间（ms），所有实体计时以此为准
+    // 本局局内时间（ms），所有实体计时以此为准；暂停期间不走
     private now = 0;
+    // 正在等待玩家选择升级
+    private levelUpOpen = false;
 
     constructor() {
         super('RunScene');
@@ -42,35 +50,40 @@ export class RunScene extends Phaser.Scene {
 
     create(): void {
         this.options = this.registry.get('options') as LaunchOptions;
-        this.tuning = { ...TUNING };
-        if (this.options.runSeconds) this.tuning.runSeconds = this.options.runSeconds;
+        this.base = { ...TUNING };
+        if (this.options.runSeconds) this.base.runSeconds = this.options.runSeconds;
         this.rng = createRng(this.options.seed || `${Date.now()}`);
-        this.run = createRunState(this.tuning);
+        this.run = createRunState(this.base);
+        this.tuning = applyUpgrades(this.base, this.run.levels);
         this.now = 0;
         this.fireAccumulator = 0;
+        this.levelUpOpen = false;
         this.lanternStats = { placed: 0, retrieved: 0, pulses: 0, pulseKills: 0, pulseHits: 0 };
         this.timers = new TimerRegistry(this);
         resetEnemyIds();
         createBlockTextures(this);
 
         this.physics.world.setBounds(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+        this.physics.resume();
         this.buildArena();
 
         this.input2 = new InputSystem(this);
         this.player = new Player(this, GAME_WIDTH / 2, GAME_HEIGHT / 2 + TILE * 2, 'block-player');
         this.lantern = new Lantern(this, 'block-lantern');
         this.enemies = this.physics.add.group({ runChildUpdate: false });
-        this.sparks = this.physics.add.group({ classType: Spark, maxSize: this.tuning.maxSparks, runChildUpdate: false });
+        this.sparks = this.physics.add.group({ classType: Spark, maxSize: this.base.maxSparks, runChildUpdate: false });
+        this.shards = this.physics.add.group({ classType: XpShard, maxSize: this.base.maxShards, runChildUpdate: false });
 
         this.physics.add.collider(this.player, this.walls);
         this.physics.add.collider(this.enemies, this.walls);
         this.physics.add.overlap(this.sparks, this.enemies, (s, e) => this.onSparkHit(s as Spark, e as Crawler));
         this.physics.add.overlap(this.player, this.enemies, (_p, e) => this.onPlayerTouched(e as Crawler));
+        this.physics.add.overlap(this.player, this.shards, (_p, s) => this.onShardPicked(s as XpShard));
 
         this.spawnCrawler();
 
         this.registry.set('phase', 'running');
-        this.scene.launch('HudScene', { run: this.run });
+        this.scene.launch('HudScene', { run: this.run, xpNeeded: () => this.xpNeeded() });
         this.scene.bringToTop('HudScene');
 
         this.input.keyboard!.on('keydown-R', () => {
@@ -80,12 +93,13 @@ export class RunScene extends Phaser.Scene {
         if (__TEST_HOOKS__) {
             registerRunHooks({
                 snapshot: () => this.snapshot(),
-                pickUpgrade: () => undefined,
+                pickUpgrade: (index) => (this.scene.get('LevelUpScene') as LevelUpScene).pick(index),
                 setPlayerPosition: (x, y) => this.player.setPosition(x, y)
             });
         }
         this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
             this.timers.clear();
+            this.scene.stop('LevelUpScene');
             if (__TEST_HOOKS__) registerRunHooks(null);
         });
     }
@@ -98,8 +112,8 @@ export class RunScene extends Phaser.Scene {
         }
         this.now += dt;
 
-        const dir = normalizeInput(this.input2.direction().x, this.input2.direction().y);
-        this.player.move(dir, this.tuning.playerSpeed);
+        const input = this.input2.direction();
+        this.player.move(normalizeInput(input.x, input.y), this.tuning.playerSpeed);
         this.player.updateBlink(this.now);
 
         for (const obj of this.enemies.getChildren()) {
@@ -110,7 +124,12 @@ export class RunScene extends Phaser.Scene {
         if (this.lantern.held) this.updateFiring(dt);
         else this.fireAccumulator = 0;
         this.updateSparks();
+        for (const obj of this.shards.getChildren()) {
+            const shard = obj as XpShard;
+            if (shard.active) shard.attract(this.player, this.tuning.magnetRadius);
+        }
         this.lantern.render(this.player, this.tuning.pulseRadius, this.now, this.tuning.pulseCount);
+        this.maybeOpenLevelUp();
     }
 
     /**
@@ -197,7 +216,7 @@ export class RunScene extends Phaser.Scene {
         if (!target) return;
         const spark = this.sparks.get(this.player.x, this.player.y, 'block-spark') as Spark | null;
         if (!spark) return;
-        spark.fire(this.player, directionTo(this.player, target), this.tuning.sparkSpeed, 0, this.now);
+        spark.fire(this.player, directionTo(this.player, target), this.tuning.sparkSpeed, this.tuning.pierce, this.now);
         this.fireAccumulator = 0;
         this.run.stats.shotsFired++;
     }
@@ -235,12 +254,55 @@ export class RunScene extends Phaser.Scene {
     }
 
     /**
-     * 击杀：移除敌人并从边缘补一只（M1 灰盒规则）。
+     * 击杀：掉落经验晶片、移除敌人并从边缘补一只（M1–M3 规则，M4 起改为时间表刷怪）。
      */
     private killEnemy(enemy: Crawler): void {
+        const shard = this.shards.get(enemy.x, enemy.y, 'block-shard') as XpShard | null;
+        shard?.drop(enemy.x, enemy.y, 1);
         this.enemies.remove(enemy, true, true);
         this.run.stats.kills++;
         this.spawnCrawler();
+    }
+
+    private onShardPicked(shard: XpShard): void {
+        if (!shard.active || this.run.phase !== 'running') return;
+        shard.release();
+        this.run.xp = addXp(this.run.xp, shard.value, this.base.xpBase, this.base.xpGrowth);
+    }
+
+    private xpNeeded(): number {
+        return xpToLevel(this.run.xp.level, this.base.xpBase, this.base.xpGrowth);
+    }
+
+    /**
+     * 有待选升级时暂停本局并打开三选一；全部满级时改为回 1 点生命、不暂停。
+     */
+    private maybeOpenLevelUp(): void {
+        if (this.levelUpOpen || this.run.xp.pendingLevelUps <= 0 || this.run.phase !== 'running') return;
+        if (allMaxed(this.run.levels)) {
+            this.run.xp = { ...this.run.xp, pendingLevelUps: this.run.xp.pendingLevelUps - 1 };
+            healPlayer(this.run, 1);
+            return;
+        }
+        const choices = draftUpgrades(this.rng, this.run.levels);
+        this.levelUpOpen = true;
+        this.registry.set('phase', 'levelup');
+        this.scene.pause();
+        this.scene.launch('LevelUpScene', {
+            choices,
+            levels: { ...this.run.levels },
+            onPick: (index: number) => {
+                const pick = choices[index];
+                this.run.levels[pick.id]++;
+                this.tuning = applyUpgrades(this.base, this.run.levels);
+                this.run.xp = { ...this.run.xp, pendingLevelUps: this.run.xp.pendingLevelUps - 1 };
+                this.levelUpOpen = false;
+                this.registry.set('phase', 'running');
+                this.scene.stop('LevelUpScene');
+                this.scene.resume();
+            }
+        });
+        this.scene.bringToTop('LevelUpScene');
     }
 
     private onPlayerTouched(enemy: Crawler): void {
@@ -279,8 +341,26 @@ export class RunScene extends Phaser.Scene {
             players: this.children.list.filter((c) => c.name === 'player').length,
             enemies,
             sparks: this.sparks.countActive(true),
+            shards: this.shards.countActive(true),
+            shardList: this.shards.getChildren().filter((o) => o.active).map((o) => {
+                const sh = o as XpShard;
+                return { x: Math.round(sh.x), y: Math.round(sh.y) };
+            }),
             shotsFired: this.run.stats.shotsFired,
             kills: this.run.stats.kills,
+            level: this.run.xp.level,
+            xp: this.run.xp.xp,
+            xpNeeded: this.xpNeeded(),
+            pendingLevelUps: this.run.xp.pendingLevelUps,
+            upgrades: { ...this.run.levels },
+            effective: {
+                fireIntervalMs: this.tuning.fireIntervalMs,
+                pulseRadius: this.tuning.pulseRadius,
+                rechargeMs: this.tuning.rechargeMs,
+                magnetRadius: this.tuning.magnetRadius,
+                pierce: this.tuning.pierce
+            },
+            physicsPaused: this.physics.world.isPaused,
             activeTimers: this.timers.count(),
             lantern: {
                 state: this.lantern.state.mode,
@@ -290,7 +370,7 @@ export class RunScene extends Phaser.Scene {
                 charge: Number(this.lantern.state.charge.toFixed(3))
             },
             lanternStats: { ...this.lanternStats },
-            runSeconds: this.tuning.runSeconds
+            runSeconds: this.base.runSeconds
         };
     }
 }

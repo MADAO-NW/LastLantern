@@ -8,6 +8,9 @@ import { textStyle } from '../ui/text';
 // 并行 HUD：生命、计时、受伤方向、失败提示
 export class HudScene extends Phaser.Scene {
     private run: RunState;
+    private xpNeeded: () => number;
+    private levelText: Phaser.GameObjects.Text;
+    private xpBar: Phaser.GameObjects.Graphics;
     private hpText: Phaser.GameObjects.Text;
     private timeText: Phaser.GameObjects.Text;
     private centerText: Phaser.GameObjects.Text;
@@ -18,8 +21,9 @@ export class HudScene extends Phaser.Scene {
         super('HudScene');
     }
 
-    init(data: { run: RunState }): void {
+    init(data: { run: RunState; xpNeeded: () => number }): void {
         this.run = data.run;
+        this.xpNeeded = data.xpNeeded;
         this.damageUntil = 0;
     }
 
@@ -28,6 +32,8 @@ export class HudScene extends Phaser.Scene {
         this.timeText = this.add.text(GAME_WIDTH / 2, 2, '', textStyle()).setOrigin(0.5, 0);
         this.centerText = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, '', textStyle({ color: COLORS.accent, align: 'center' })).setOrigin(0.5).setVisible(false);
         this.damageMarker = this.add.graphics();
+        this.levelText = this.add.text(GAME_WIDTH - 4, 2, '', textStyle({ color: COLORS.accent })).setOrigin(1, 0);
+        this.xpBar = this.add.graphics();
         const off = onLocaleChange(() => this.refreshCenter());
         this.events.once(Phaser.Scenes.Events.SHUTDOWN, off);
     }
@@ -35,6 +41,11 @@ export class HudScene extends Phaser.Scene {
     update(time: number): void {
         this.hpText.setText(`HP ${this.run.hp}/${this.run.maxHp}`);
         this.timeText.setText(t('hud.time', { time: formatTime(this.run.elapsedMs) }));
+        this.levelText.setText(t('hud.level', { level: this.run.xp.level }));
+        const ratio = Math.min(1, this.run.xp.xp / Math.max(1, this.xpNeeded()));
+        this.xpBar.clear();
+        this.xpBar.fillStyle(0x1b1622, 1).fillRect(0, GAME_HEIGHT - 3, GAME_WIDTH, 3);
+        this.xpBar.fillStyle(COLORS.shard, 1).fillRect(0, GAME_HEIGHT - 3, Math.round(GAME_WIDTH * ratio), 3);
         if (time > this.damageUntil) this.damageMarker.clear();
     }
 

@@ -1,4 +1,5 @@
 import type { Tuning } from '../config/tuning';
+import { emptyLevels, type UpgradeLevels, type XpState } from './upgradeDraft';
 
 // 单帧计时上限：切回标签页或卡顿时不让局计时跳跃
 export const MAX_FRAME_MS = 100;
@@ -16,6 +17,8 @@ export interface RunState {
     hp: number;
     maxHp: number;
     stats: RunStats;
+    xp: XpState;
+    levels: UpgradeLevels;
 }
 
 export function createRunState(tuning: Pick<Tuning, 'maxHp'>): RunState {
@@ -24,7 +27,9 @@ export function createRunState(tuning: Pick<Tuning, 'maxHp'>): RunState {
         elapsedMs: 0,
         hp: tuning.maxHp,
         maxHp: tuning.maxHp,
-        stats: { kills: 0, shotsFired: 0 }
+        stats: { kills: 0, shotsFired: 0 },
+        xp: { level: 1, xp: 0, pendingLevelUps: 0 },
+        levels: emptyLevels()
     };
 }
 
@@ -49,6 +54,10 @@ export function damagePlayer(state: RunState, amount: number): boolean {
         return true;
     }
     return false;
+}
+
+export function healPlayer(state: RunState, amount: number): void {
+    state.hp = Math.min(state.maxHp, state.hp + amount);
 }
 
 export function formatTime(ms: number): string {
