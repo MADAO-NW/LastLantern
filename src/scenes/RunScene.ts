@@ -388,6 +388,7 @@ export class RunScene extends Phaser.Scene {
         this.registry.set('phase', 'levelup');
         sfx('levelUp');
         this.updateHint(true);
+        this.hud().setHintSuppressed(true);
         this.scene.pause();
         this.scene.launch('LevelUpScene', {
             choices,
@@ -401,6 +402,7 @@ export class RunScene extends Phaser.Scene {
                 completeHint('levelup');
                 this.registry.set('phase', phaseBefore);
                 sfx('ui');
+                this.hud().setHintSuppressed(false);
                 this.scene.stop('LevelUpScene');
                 this.scene.resume();
             }
@@ -418,10 +420,12 @@ export class RunScene extends Phaser.Scene {
         this.registry.set('phase', 'paused');
         this.scene.pause();
         this.scene.pause('HudScene');
+        this.hud().setHintSuppressed(true);
         const data: PauseData = {
             onResume: () => {
                 this.overlay = 'none';
                 this.registry.set('phase', phaseBefore);
+                this.hud().setHintSuppressed(false);
                 this.scene.stop('PauseScene');
                 this.scene.resume('HudScene');
                 this.scene.resume();
@@ -504,6 +508,10 @@ export class RunScene extends Phaser.Scene {
             this.hint = hint;
             (this.scene.get('HudScene') as HudScene).setHint(hint, this.base.pulseCount);
         }
+    }
+
+    private hud(): HudScene {
+        return this.scene.get('HudScene') as HudScene;
     }
 
     private lanternInfo(): { held: boolean; x: number; y: number; charge: number; player: Vec } {

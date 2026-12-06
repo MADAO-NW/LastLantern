@@ -44,7 +44,7 @@ export class PauseScene extends Phaser.Scene {
     }
 
     create(): void {
-        this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.65).setOrigin(0);
+        this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.85).setOrigin(0);
         this.title = this.add.text(GAME_WIDTH / 2, 56, '', textStyle({ fontSize: '24px', color: COLORS.accent })).setOrigin(0.5);
         ITEMS.forEach((item, i) => {
             const row = this.add.text(GAME_WIDTH / 2, 100 + i * 22, '', textStyle()).setOrigin(0.5).setInteractive({ useHandCursor: true });
@@ -56,7 +56,7 @@ export class PauseScene extends Phaser.Scene {
             });
             this.rows.push(row);
         });
-        this.footer = this.add.text(GAME_WIDTH / 2, 232, '', textStyle({ color: COLORS.textDim })).setOrigin(0.5);
+        this.footer = this.add.text(GAME_WIDTH / 2, 218, '', textStyle({ color: COLORS.textDim })).setOrigin(0.5);
         this.refresh();
 
         const off = onLocaleChange(() => this.refresh());

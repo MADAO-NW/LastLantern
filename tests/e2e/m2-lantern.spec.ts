@@ -119,3 +119,13 @@ test('lantern：击退波伤害并推开半径内的敌人', async ({ page }) =>
     expect((await snap(page)).lanternStats.pulseKills).toBeGreaterThanOrEqual(1);
     expectNoErrors(errors);
 });
+
+test('lantern：同一帧内按下又松开空格（快速轻点）也能放下矿灯', async ({ page }) => {
+    const errors = await openGame(page, { skipTitle: true, invincible: true });
+    expect((await snap(page)).lantern.state).toBe('held_full');
+    // 不推进游戏时间，直接连续派发 keydown 与 keyup：两者会在同一帧的输入队列里被处理
+    await page.keyboard.press(' ');
+    await advance(page, 50);
+    expect((await snap(page)).lantern.state).toBe('placed');
+    expectNoErrors(errors);
+});

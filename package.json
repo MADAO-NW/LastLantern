@@ -12,10 +12,11 @@
     "build": "vite build",
     "build:test": "vite build --mode test --outDir dist-test",
     "preview": "vite preview",
-    "test:e2e": "npm run build:test && node scripts/stage-prod.mjs && playwright test",
+    "test:e2e": "npm run build:test && node scripts/stage-prod.mjs && playwright test --grep-invert @screenshots",
     "check:dist": "node scripts/check-dist.mjs",
     "check": "npm run typecheck && npm run test:unit && npm run build && npm run check:dist && npm run test:e2e",
-    "atlas": "node scripts/build-atlas.mjs"
+    "atlas": "node scripts/build-atlas.mjs",
+    "screenshots": "npm run build:test && playwright test --grep @screenshots --project=chromium"
   },
   "dependencies": {
     "phaser": "4.2.1"

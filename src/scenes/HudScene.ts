@@ -158,6 +158,13 @@ export class HudScene extends Phaser.Scene {
         }
     }
 
+    /**
+     * 模态界面（暂停、升级、结算）打开时隐藏底部提示，避免与菜单文字重叠。
+     */
+    setHintSuppressed(suppressed: boolean): void {
+        this.hintText?.setAlpha(suppressed ? 0 : 1);
+    }
+
     hintVisibleText(): string | null {
         return this.hintText?.visible ? this.hintText.text : null;
     }

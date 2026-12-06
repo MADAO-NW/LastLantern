@@ -28,7 +28,7 @@ npm run dev          # http://localhost:8080
 |---|---|
 | WASD / Arrow keys | Move |
 | Space | Drop the lantern (when fully charged) / pick it up (when standing next to it) |
-| Esc / P | Pause menu (volume, language, restart, back to title) |
+| Esc / P | Pause menu (volume, language, restart, back to title). Switching tabs or windows also pauses. |
 | 1 / 2 / 3 | Choose an upgrade on level-up |
 | R | Play again on the result screen |
 | L | Switch language on the title screen |
@@ -46,6 +46,7 @@ npm run check        # typecheck → unit tests → production build → dist ch
 | `npm run build` | Production build into `dist/` (relative paths, no test hooks) |
 | `npm run check:dist` | Fails if `dist/` contains test hooks or the template telemetry host, or exceeds 4 MB |
 | `npm run test:e2e` | Test build into `dist-test/`, then Playwright in Chromium and WebKit |
+| `npm run screenshots` | Regenerate the six delivery screenshots in `docs/screenshots/` (not part of `check`) |
 | `npm run atlas` | Regenerate `public/assets/atlas.json` from the original asset zip in `assets-src/` (only needed when the frame list changes) |
 
 E2E tests drive the real game with keyboard input and a virtual clock (`page.clock`), so a six-minute run completes in seconds. Test builds expose a read-only `window.__LL__` snapshot and accept `?seed=`, `?runSeconds=`, `?invincible=1`, `?locale=` and `?skipTitle=1`; production builds ignore these.
@@ -69,7 +70,22 @@ tests/
   unit/        Vitest
   e2e/         Playwright (Chromium + WebKit)
 scripts/       atlas builder, font coverage reader, dist checker
+docs/          screenshots and the manual acceptance checklist
 ```
+
+## Screenshots / 截图
+
+| | English | 简体中文 |
+|---|---|---|
+| Carry & shoot / 持灯走射 | ![](docs/screenshots/en-1-walk-and-shoot.png) | ![](docs/screenshots/zh-CN-1-walk-and-shoot.png) |
+| Lantern trap / 放灯引怪 | ![](docs/screenshots/en-2-lantern-trap.png) | ![](docs/screenshots/zh-CN-2-lantern-trap.png) |
+| Level up / 升级选择 | ![](docs/screenshots/en-3-level-up.png) | ![](docs/screenshots/zh-CN-3-level-up.png) |
+
+Regenerate with `npm run screenshots` (fixed seed, Chromium).
+
+## Manual acceptance / 手动验收
+
+Things automation can't judge (feel, readability, real Safari, sound) are listed in [docs/manual-checklist.md](docs/manual-checklist.md).
 
 ## Credits
 
