@@ -1,0 +1,30 @@
+{
+  "name": "last-lantern",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "矿灯未熄 / Last Lantern - a browser 2D survival game built with Phaser.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite --mode test",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "vitest run",
+    "build": "vite build",
+    "build:test": "vite build --mode test --outDir dist-test",
+    "preview": "vite preview",
+    "test:e2e": "npm run build:test && node scripts/stage-prod.mjs && playwright test",
+    "check:dist": "node scripts/check-dist.mjs",
+    "check": "npm run typecheck && npm run test:unit && npm run build && npm run check:dist && npm run test:e2e",
+    "atlas": "node scripts/build-atlas.mjs"
+  },
+  "dependencies": {
+    "phaser": "4.2.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "terser": "5.51.4",
+    "typescript": "5.7.3",
+    "vite": "6.4.6",
+    "vitest": "4.1.12"
+  }
+}

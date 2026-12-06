@@ -1,0 +1,25 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-test/
+*.local
+
+# 测试产物
+test-results/
+playwright-report/
+blob-report/
+
+# 本地素材原包（只提交游戏实际使用的生成图集）
+assets-src/
+
+# 本地文档与临时产物
+my_local_doc/
+artifacts/
+.pi/
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

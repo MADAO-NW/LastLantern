@@ -1,0 +1,76 @@
+# Last Lantern / 矿灯未熄
+
+A small browser survival game about a miner and one lantern. The power is out, the lift returns in six minutes, and your lantern is both your gun and your trap: carry it to shoot sparks, or drop it in the path of the horde and dare yourself to circle back for it.
+
+一盏矿灯，既是枪也是陷阱。断电的废矿里，升降梯还要六分钟才回来——提着灯边走边打，还是把灯放在怪群的必经之路，赌自己能绕回来取？
+
+Built with Phaser 4 + TypeScript + Vite. Runs entirely in a desktop browser (Chrome / Safari), keyboard only. English and Simplified Chinese.
+
+## Play locally / 本机试玩
+
+Requirements: Node.js 24 (`/usr/local/bin/node` on this machine) and npm.
+
+```bash
+npm install
+npm run build
+npm run preview      # open http://localhost:4173
+```
+
+For development with hot reload (test hooks enabled):
+
+```bash
+npm run dev          # http://localhost:8080
+```
+
+### Controls / 操作
+
+| Key | Action |
+|---|---|
+| WASD / Arrow keys | Move |
+| Space | Drop the lantern (when fully charged) / pick it up (when standing next to it) |
+| Esc / P | Pause menu (volume, language, restart, back to title) |
+| 1 / 2 / 3 | Choose an upgrade on level-up |
+| R | Play again on the result screen |
+| L | Switch language on the title screen |
+
+## Checks / 测试
+
+```bash
+npm run check        # typecheck → unit tests → production build → dist check → browser E2E
+```
+
+| Command | What it does |
+|---|---|
+| `npm run typecheck` | `tsc --noEmit` (strict) |
+| `npm run test:unit` | Vitest unit tests for pure game rules in `src/core/`, i18n and tuning |
+| `npm run build` | Production build into `dist/` (relative paths, no test hooks) |
+| `npm run check:dist` | Fails if `dist/` contains test hooks or the template telemetry host, or exceeds 4 MB |
+| `npm run test:e2e` | Test build into `dist-test/`, then Playwright in Chromium and WebKit |
+| `npm run atlas` | Regenerate `public/assets/atlas.json` from the original asset zip in `assets-src/` (only needed when the frame list changes) |
+
+E2E tests drive the real game with keyboard input and a virtual clock (`page.clock`), so a six-minute run completes in seconds. Test builds expose a read-only `window.__LL__` snapshot and accept `?seed=`, `?runSeconds=`, `?invincible=1`, `?locale=` and `?skipTitle=1`; production builds ignore these.
+
+## Tuning / 调参
+
+All feel-related numbers live in one file: [`src/config/tuning.ts`](src/config/tuning.ts) (speeds, fire interval, pulse radius/knockback, recharge time, enemy stats, XP curve). Change one value at a time and replay the same chase to compare.
+
+## Project layout
+
+```text
+src/
+  config/      tuning, display constants, spawn script, upgrade definitions
+  core/        pure, unit-tested rules (rng, lantern state machine, upgrades, spawning, run state, settings)
+  i18n/        en / zh-CN strings (zh-CN must have exactly the same keys — enforced by the type checker)
+  scenes/      Boot, Title, Run, Hud, Pause, LevelUp, Result
+  entities/    Player, Lantern, enemies, sparks, XP shards
+  systems/     input, synthesized audio, tutorial hints, settings storage
+  debug/       test hooks (test builds only)
+tests/
+  unit/        Vitest
+  e2e/         Playwright (Chromium + WebKit)
+scripts/       atlas builder, font coverage reader, dist checker
+```
+
+## Credits
+
+See [CREDITS.md](CREDITS.md). Code is MIT licensed (see [LICENSE](LICENSE)).
