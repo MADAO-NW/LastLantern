@@ -8,7 +8,7 @@ Built with Phaser 4 + TypeScript + Vite. Runs entirely in a desktop browser (Chr
 
 ## Play locally / 本机试玩
 
-Requirements: Node.js 24 (`/usr/local/bin/node` on this machine) and npm.
+Requirements: Node.js 24 (`/usr/local/bin/node` on this machine) and npm. Do **not** use the Node bundled inside ChatGPT.app — macOS code signing prevents it from loading Vite's native module.
 
 ```bash
 npm install
@@ -48,6 +48,8 @@ npm run check        # typecheck → unit tests → production build → dist ch
 | `npm run test:e2e` | Test build into `dist-test/`, then Playwright in Chromium and WebKit |
 | `npm run screenshots` | Regenerate the six delivery screenshots in `docs/screenshots/` (not part of `check`) |
 | `npm run atlas` | Regenerate `public/assets/atlas.json` from the original asset zip in `assets-src/` (only needed when the frame list changes) |
+
+Current gate: 54 unit tests and 37 browser tests (each run in Chromium and WebKit), including a full six-minute run, pause/visibility handling, bilingual UI and a world-bounds regression test.
 
 E2E tests drive the real game with keyboard input and a virtual clock (`page.clock`), so a six-minute run completes in seconds. Test builds expose a read-only `window.__LL__` snapshot and accept `?seed=`, `?runSeconds=`, `?invincible=1`, `?locale=` and `?skipTitle=1`; production builds ignore these.
 
