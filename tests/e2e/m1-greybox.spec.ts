@@ -1,0 +1,112 @@
+import { expect, test } from '@playwright/test';
+import { advance, expectNoErrors, hold, openGame, press, snapshot } from './helpers';
+
+interface Snap {
+    phase: string;
+    player: { x: number; y: number; vx: number; vy: number };
+    players: number;
+    enemies: { id: number; x: number; y: number }[];
+    shotsFired: number;
+    activeTimers: number;
+    hp: number;
+    elapsedMs: number;
+}
+
+const SPEED = 90;
+const FIRE_INTERVAL = 700;
+
+test('movement：四向与斜向等速，贴墙不出界', async ({ page }) => {
+    const errors = await openGame(page, { skipTitle: true, invincible: true });
+    // 按住期间读取物理速度：斜向与直线的速度模长必须相同
+    const speedWhile = async (keys: string[]) => {
+        await page.evaluate(() => window.__LL__!.setPlayerPosition(240, 150));
+        for (const k of keys) await page.keyboard.down(k);
+        await advance(page, 300);
+        const s = await snapshot<Snap>(page);
+        for (const k of keys) await page.keyboard.up(k);
+        await advance(page, 50);
+        return { speed: Math.hypot(s.player.vx, s.player.vy), vx: s.player.vx, vy: s.player.vy };
+    };
+    const right = await speedWhile(['d']);
+    expect(right.speed).toBeCloseTo(SPEED, 3);
+    expect(right.vx).toBeGreaterThan(0);
+    const up = await speedWhile(['ArrowUp']);
+    expect(up.speed).toBeCloseTo(SPEED, 3);
+    expect(up.vy).toBeLessThan(0);
+    const diag = await speedWhile(['d', 'w']);
+    expect(diag.speed).toBeCloseTo(SPEED, 3);
+    expect(diag.vx).toBeGreaterThan(0);
+    expect(diag.vy).toBeLessThan(0);
+    const diag2 = await speedWhile(['ArrowLeft', 'ArrowDown']);
+    expect(diag2.speed).toBeCloseTo(SPEED, 3);
+
+    // 实际位移：1 秒内直线与斜向位移都接近 速度×时间。两次按键的帧对齐可能各差一帧（Playwright 键盘事件
+    // 与虚拟时钟不在同一帧边界），所以容差取两帧位移
+    await page.evaluate(() => window.__LL__!.setPlayerPosition(150, 150));
+    await advance(page, 50);
+    const a = (await snapshot<Snap>(page)).player;
+    await hold(page, ['d'], 1000);
+    const b = (await snapshot<Snap>(page)).player;
+    await page.evaluate(() => window.__LL__!.setPlayerPosition(150, 220));
+    await advance(page, 50);
+    const c = (await snapshot<Snap>(page)).player;
+    await hold(page, ['d', 'w'], 1000);
+    const d = (await snapshot<Snap>(page)).player;
+    const straight = Math.hypot(b.x - a.x, b.y - a.y);
+    const diagonal = Math.hypot(d.x - c.x, d.y - c.y);
+    const twoFrames = (SPEED / 60) * 2;
+    expect(Math.abs(straight - SPEED)).toBeLessThanOrEqual(twoFrames + 0.5);
+    expect(Math.abs(diagonal - SPEED)).toBeLessThanOrEqual(twoFrames + 0.5);
+
+    // 持续向角落按住，玩家必须仍在矿厅内
+    await hold(page, ['a', 'w'], 5000);
+    const p = (await snapshot<Snap>(page)).player;
+    expect(p.x).toBeGreaterThanOrEqual(16);
+    expect(p.y).toBeGreaterThanOrEqual(32);
+    await hold(page, ['d', 's'], 8000);
+    const q = (await snapshot<Snap>(page)).player;
+    expect(q.x).toBeLessThanOrEqual(480 - 16);
+    expect(q.y).toBeLessThanOrEqual(270 - 16);
+    expectNoErrors(errors);
+});
+
+test('restart-x3：死亡后按 R 重开三次，对象与射击频率不叠加', async ({ page }) => {
+    const errors = await openGame(page, { skipTitle: true });
+    const shotsPerWindow: number[] = [];
+    for (let round = 0; round < 4; round++) {
+        const s0 = await snapshot<Snap>(page);
+        expect(s0.phase).toBe('running');
+        expect(s0.players).toBe(1);
+        expect(s0.enemies.length).toBe(1);
+        expect(s0.activeTimers).toBe(0);
+        expect(s0.elapsedMs).toBeLessThan(500);
+        expect(s0.hp).toBe(10);
+        // 原地站立 6 秒：追兵进入射程后自动射击，统计射击次数
+        await advance(page, 6000);
+        const s1 = await snapshot<Snap>(page);
+        shotsPerWindow.push(s1.shotsFired);
+        expect(s1.players).toBe(1);
+        expect(s1.enemies.length).toBe(1);
+        // 射击频率上限：6 秒内最多 6000/700 + 1 发，叠加的射击计时器会超过它
+        expect(s1.shotsFired).toBeLessThanOrEqual(Math.floor(6000 / FIRE_INTERVAL) + 1);
+        // 把矿工摆到追兵身上直到生命归零（只用钩子摆放位置，伤害走真实碰撞）
+        for (let i = 0; i < 200; i++) {
+            const s = await snapshot<Snap>(page);
+            if (s.phase === 'lost') break;
+            const e = s.enemies[0];
+            await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [e.x, e.y]);
+            await advance(page, 100);
+        }
+        const dead = await snapshot<Snap>(page);
+        expect(dead.phase).toBe('lost');
+        expect(dead.hp).toBe(0);
+        if (round < 3) {
+            await press(page, 'r');
+            await advance(page, 100);
+        }
+    }
+    expect(shotsPerWindow[0]).toBeGreaterThan(0);
+    // 固定种子下每局同一时间窗射击次数一致（允许帧对齐带来的 ±1）
+    expect(Math.max(...shotsPerWindow) - Math.min(...shotsPerWindow)).toBeLessThanOrEqual(1);
+    expectNoErrors(errors);
+});
