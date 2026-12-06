@@ -1,15 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { createRunState, damagePlayer, formatTime, healPlayer, MAX_FRAME_MS, tickRun } from '../../src/core/runState';
+import { createRunState, damagePlayer, extractRun, formatTime, healPlayer, MAX_FRAME_MS, tickRun } from '../../src/core/runState';
 
 describe('runState', () => {
     it('计时只在进行中累加，且单帧不超过上限', () => {
         const s = createRunState({ maxHp: 3 });
-        expect(tickRun(s, 16)).toBe(16);
-        expect(tickRun(s, 5000)).toBe(MAX_FRAME_MS);
+        expect(tickRun(s, 16).dt).toBe(16);
+        expect(tickRun(s, 5000).dt).toBe(MAX_FRAME_MS);
         expect(s.elapsedMs).toBe(16 + MAX_FRAME_MS);
         s.phase = 'lost';
-        expect(tickRun(s, 16)).toBe(0);
+        expect(tickRun(s, 16).dt).toBe(0);
         expect(s.elapsedMs).toBe(16 + MAX_FRAME_MS);
+    });
+
+    it('计时到点进入撤离，撤离中继续计时、可受伤，进门胜利', () => {
+        const s = createRunState({ maxHp: 3 });
+        expect(extractRun(s)).toBe(false);
+        for (let i = 0; i < 9; i++) expect(tickRun(s, 100, 1).extractStarted).toBe(false);
+        const r = tickRun(s, 100, 1);
+        expect(r.extractStarted).toBe(true);
+        expect(s.phase).toBe('extract');
+        expect(tickRun(s, 100, 1).extractStarted).toBe(false);
+        expect(s.elapsedMs).toBe(1100);
+        expect(damagePlayer(s, 1)).toBe(false);
+        expect(s.hp).toBe(2);
+        expect(extractRun(s)).toBe(true);
+        expect(s.phase).toBe('won');
+        expect(tickRun(s, 100, 1).dt).toBe(0);
+        expect(damagePlayer(s, 5)).toBe(false);
+        expect(s.hp).toBe(2);
     });
 
     it('生命归零进入失败', () => {

@@ -59,10 +59,10 @@ export class LevelUpScene extends Phaser.Scene {
         const off = onLocaleChange(() => this.refresh());
         this.events.once(Phaser.Scenes.Events.SHUTDOWN, off);
 
-        this.armedAt = this.time.now + 150;
+        this.armedAt = this.game.loop.time + 150;
         const kb = this.input.keyboard!;
         kb.on('keydown', (event: KeyboardEvent) => {
-            if (this.time.now < this.armedAt) return;
+            if (this.game.loop.time < this.armedAt) return;
             if (event.key === '1' || event.key === '2' || event.key === '3') {
                 const index = Number(event.key) - 1;
                 if (index < this.cards.length) this.pick(index);

@@ -23,7 +23,9 @@ export async function openGame(page: Page, options: OpenOptions = {}): Promise<s
     if (options.invincible) params.set('invincible', '1');
     if (options.locale) params.set('locale', options.locale);
     if (options.skipTitle) params.set('skipTitle', '1');
+    // 安装并立即暂停虚拟时钟：之后只有 runFor() 推进时间，不受真实时间与并行负载影响
     await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
     await page.goto(`/?${params.toString()}`);
     // WebKit 下 Phaser 启动依赖计时器，先小步推进再等待就绪
     for (let i = 0; i < 100; i++) {
@@ -37,7 +39,7 @@ export async function openGame(page: Page, options: OpenOptions = {}): Promise<s
 }
 
 /**
- * 推进虚拟时间（毫秒）。按 16ms 一帧的小步推进，保证键盘按住期间每帧都被处理。
+ * 推进虚拟时间（毫秒），期间按 rAF 节奏逐帧运行游戏循环。
  */
 export async function advance(page: Page, ms: number): Promise<void> {
     await page.clock.runFor(ms);
@@ -66,4 +68,54 @@ export async function press(page: Page, key: string): Promise<void> {
 
 export function expectNoErrors(errors: string[]): void {
     expect(errors, errors.join('\n')).toEqual([]);
+}
+
+/**
+ * 在升级界面选择一项：先越过 150ms 防误触窗口再按数字键。
+ */
+export async function chooseUpgrade(page: Page, key: '1' | '2' | '3' = '1'): Promise<void> {
+    await advance(page, 200);
+    await press(page, key);
+}
+
+interface LiveSnap {
+    phase: string;
+    elapsedMs: number;
+    enemies: { x: number; y: number }[];
+}
+
+/**
+ * 推进游戏时间直到进入指定阶段或局内时间超过 untilElapsedMs；升级时自动选第一项。
+ */
+export async function runUntil<T extends LiveSnap>(page: Page, phases: string[], untilElapsedMs: number, stepMs = 1000): Promise<T> {
+    for (let guard = 0; guard < 2000; guard++) {
+        const s = await snapshot<T>(page);
+        if (phases.includes(s.phase) || s.elapsedMs >= untilElapsedMs) return s;
+        if (s.phase === 'levelup') {
+            await chooseUpgrade(page);
+            continue;
+        }
+        await advance(page, Math.min(stepMs, Math.max(16, untilElapsedMs - s.elapsedMs)));
+    }
+    return snapshot<T>(page);
+}
+
+/**
+ * 让矿工贴着敌人直到生命归零（只用钩子摆放位置，伤害走真实碰撞）；升级时自动选第一项。
+ */
+export async function dieByContact<T extends LiveSnap & { hp?: number }>(page: Page, finalStepMs = 400): Promise<T> {
+    for (let guard = 0; guard < 2000; guard++) {
+        const s = await snapshot<T>(page);
+        if (s.phase === 'lost') return s;
+        // 只剩最后 1 点生命时改用 finalStepMs 小步推进，使死亡后能立即停下
+        const stepMs = (s.hp ?? 99) <= 1 ? finalStepMs : 400;
+        if (s.phase === 'levelup') {
+            await chooseUpgrade(page);
+            continue;
+        }
+        const e = s.enemies[0];
+        if (e) await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [e.x, e.y]);
+        await advance(page, stepMs);
+    }
+    return snapshot<T>(page);
 }

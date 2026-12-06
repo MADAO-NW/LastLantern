@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { advance, expectNoErrors, hold, openGame, press, snapshot } from './helpers';
+import { advance, dieByContact, expectNoErrors, hold, openGame, press, snapshot } from './helpers';
 
 interface Snap {
     phase: string;
@@ -73,44 +73,46 @@ test('restart-x3：死亡后按 R 重开三次，对象与射击频率不叠加'
     test.setTimeout(240_000);
     const errors = await openGame(page, { skipTitle: true });
     const shotsPerWindow: number[] = [];
+    const firstWave: string[] = [];
     for (let round = 0; round < 4; round++) {
         const s0 = await snapshot<Snap>(page);
         expect(s0.phase).toBe('running');
         expect(s0.players).toBe(1);
-        expect(s0.enemies.length).toBe(1);
+        // 时间表刷怪：开局没有敌人，2 秒时第一波 4 只
+        expect(s0.enemies.length).toBe(0);
         expect(s0.activeTimers).toBe(0);
         expect(s0.elapsedMs).toBeLessThan(500);
         expect(s0.hp).toBe(10);
-        // 原地站立 6 秒：追兵进入射程后自动射击，统计射击次数
-        await advance(page, 6000);
+        await advance(page, 2200);
+        const wave = await snapshot<Snap>(page);
+        expect(wave.enemies.length).toBe(4);
+        expect(wave.players).toBe(1);
+        firstWave.push(JSON.stringify(wave.enemies.map((e) => e.id)));
+        // 原地站立到 8 秒：第一波进入射程后自动射击，统计射击次数
+        await advance(page, 5800);
         const s1 = await snapshot<Snap>(page);
         shotsPerWindow.push(s1.shotsFired);
         expect(s1.players).toBe(1);
-        expect(s1.enemies.length).toBe(1);
-        // 射击频率上限：6 秒内最多 6000/700 + 1 发，叠加的射击计时器会超过它
-        expect(s1.shotsFired).toBeLessThanOrEqual(Math.floor(6000 / FIRE_INTERVAL) + 1);
-        // 把矿工摆到追兵身上直到生命归零（只用钩子摆放位置，伤害走真实碰撞）；中途升级则选第一项
-        for (let i = 0; i < 120; i++) {
-            const s = await snapshot<Snap>(page);
-            if (s.phase === 'lost') break;
-            if (s.phase === 'levelup') {
-                await press(page, '1');
-                continue;
-            }
-            const e = s.enemies[0];
-            await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [e.x, e.y]);
-            await advance(page, 400);
-        }
+        expect(s1.enemies.length).toBeLessThanOrEqual(4);
+        // 射击频率上限：8 秒内最多 8000/700 + 1 发，叠加的射击计时器会超过它
+        expect(s1.shotsFired).toBeLessThanOrEqual(Math.floor(8000 / FIRE_INTERVAL) + 1);
+        // 把矿工摆到敌人身上直到生命归零（只用钩子摆放位置，伤害走真实碰撞）
+        await dieByContact(page);
         const dead = await snapshot<Snap>(page);
         expect(dead.phase).toBe('lost');
         expect(dead.hp).toBe(0);
+        expect(await page.evaluate(() => window.__LL__!.scene())).toContain('ResultScene');
         if (round < 3) {
+            await advance(page, 400);
             await press(page, 'r');
             await advance(page, 100);
+            expect(await page.evaluate(() => window.__LL__!.scene())).not.toContain('ResultScene');
         }
     }
     expect(shotsPerWindow[0]).toBeGreaterThan(0);
-    // 固定种子下每局同一时间窗射击次数一致（允许帧对齐带来的 ±1）
+    // 固定种子下每局同一时间窗射击次数一致（允许帧对齐带来的 ±1），证明射击没有叠加
     expect(Math.max(...shotsPerWindow) - Math.min(...shotsPerWindow)).toBeLessThanOrEqual(1);
+    // 敌人编号每局从 1 开始，没有沿用上一局的对象
+    expect(new Set(firstWave).size).toBe(1);
     expectNoErrors(errors);
 });

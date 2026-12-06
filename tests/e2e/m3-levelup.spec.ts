@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { advance, expectNoErrors, openGame, press, snapshot } from './helpers';
+import { advance, chooseUpgrade, dieByContact, expectNoErrors, openGame, press, snapshot } from './helpers';
 
 interface Snap {
     phase: string;
@@ -103,22 +103,13 @@ test('levelup：重开后升级与等级清零', async ({ page }) => {
     const errors = await openGame(page, { skipTitle: true });
     const at = await farmUntilLevelUp(page);
     expect(at.phase).toBe('levelup');
-    await press(page, '2');
+    await chooseUpgrade(page, '2');
     await advance(page, 50);
     expect(Object.values((await snap(page)).upgrades).reduce((a, b) => a + b, 0)).toBe(1);
     // 被追兵打到死亡后重开
-    for (let i = 0; i < 300; i++) {
-        const s = await snap(page);
-        if (s.phase === 'lost') break;
-        if (s.phase === 'levelup') {
-            await press(page, '1');
-            continue;
-        }
-        const e = s.enemies[0];
-        await page.evaluate(([x, y]) => window.__LL__!.setPlayerPosition(x, y), [e.x, e.y]);
-        await advance(page, 400);
-    }
+    await dieByContact(page);
     expect((await snap(page)).phase).toBe('lost');
+    await advance(page, 400);
     await press(page, 'r');
     await advance(page, 100);
     const fresh = await snap(page);

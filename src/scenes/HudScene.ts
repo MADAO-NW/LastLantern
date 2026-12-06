@@ -9,6 +9,7 @@ import { textStyle } from '../ui/text';
 export class HudScene extends Phaser.Scene {
     private run: RunState;
     private xpNeeded: () => number;
+    private runSeconds = 0;
     private levelText: Phaser.GameObjects.Text;
     private xpBar: Phaser.GameObjects.Graphics;
     private hpText: Phaser.GameObjects.Text;
@@ -21,9 +22,10 @@ export class HudScene extends Phaser.Scene {
         super('HudScene');
     }
 
-    init(data: { run: RunState; xpNeeded: () => number }): void {
+    init(data: { run: RunState; xpNeeded: () => number; runSeconds: number }): void {
         this.run = data.run;
         this.xpNeeded = data.xpNeeded;
+        this.runSeconds = data.runSeconds;
         this.damageUntil = 0;
     }
 
@@ -40,7 +42,9 @@ export class HudScene extends Phaser.Scene {
 
     update(time: number): void {
         this.hpText.setText(`HP ${this.run.hp}/${this.run.maxHp}`);
-        this.timeText.setText(t('hud.time', { time: formatTime(this.run.elapsedMs) }));
+        const remaining = this.runSeconds * 1000 - this.run.elapsedMs;
+        this.timeText.setText(t('hud.time', { time: formatTime(remaining > 0 ? remaining : 0) }));
+        this.timeText.setColor(this.run.phase === 'extract' ? COLORS.accent : COLORS.text);
         this.levelText.setText(t('hud.level', { level: this.run.xp.level }));
         const ratio = Math.min(1, this.run.xp.xp / Math.max(1, this.xpNeeded()));
         this.xpBar.clear();
@@ -66,13 +70,14 @@ export class HudScene extends Phaser.Scene {
         this.damageUntil = this.time.now + 400;
     }
 
-    showLost(): void {
-        this.centerText.setVisible(true);
+    showExtract(): void {
+        this.centerText.setVisible(true).setY(GAME_HEIGHT / 2 - 40);
         this.refreshCenter();
+        this.time.delayedCall(3000, () => this.centerText.setVisible(false));
     }
 
     private refreshCenter(): void {
         if (!this.centerText.visible) return;
-        this.centerText.setText(`${t('result.lost')}\n${t('result.retry')}`);
+        this.centerText.setText(t('hud.extract'));
     }
 }

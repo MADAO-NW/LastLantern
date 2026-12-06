@@ -8,6 +8,7 @@ import { TitleScene } from './scenes/TitleScene';
 import { RunScene } from './scenes/RunScene';
 import { HudScene } from './scenes/HudScene';
 import { LevelUpScene } from './scenes/LevelUpScene';
+import { ResultScene } from './scenes/ResultScene';
 import { safeLocalStorage } from './systems/settingsStore';
 import { installTestHooks } from './debug/testHooks';
 
@@ -33,7 +34,7 @@ const game = new Phaser.Game({
         arcade: { gravity: { x: 0, y: 0 }, fixedStep: true, fps: 60, debug: false }
     },
     input: { keyboard: { capture: [] } },
-    scene: [BootScene, TitleScene, RunScene, HudScene, LevelUpScene]
+    scene: [BootScene, TitleScene, RunScene, HudScene, LevelUpScene, ResultScene]
 });
 
 game.registry.set('volume', settings.volume);

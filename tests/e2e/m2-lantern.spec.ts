@@ -16,8 +16,8 @@ test('lantern：放灯停火、三圈后耗尽、提前取回取消剩余脉冲�
     const errors = await openGame(page, { skipTitle: true, invincible: true });
     expect((await snap(page)).lantern.state).toBe('held_full');
 
-    // 持灯 3 秒：追兵进入射程后开火
-    await advance(page, 3000);
+    // 持灯 5 秒：第一波 2 秒刷出，进入射程后开火
+    await advance(page, 5000);
     const beforePlace = await snap(page);
     expect(beforePlace.shotsFired).toBeGreaterThan(0);
 
@@ -85,7 +85,10 @@ test('lantern：放灯停火、三圈后耗尽、提前取回取消剩余脉冲�
 
 test('lantern：击退波伤害并推开半径内的敌人', async ({ page }) => {
     const errors = await openGame(page, { skipTitle: true, invincible: true });
+    // 第一波 2 秒时刷出；矿灯放下前先别让矿工开火（刚刷出的敌人都在射程外）
+    await advance(page, 2100);
     const s0 = await snap(page);
+    expect(s0.enemies.length).toBeGreaterThan(0);
     const enemy = s0.enemies[0];
     // 把矿工摆到敌人旁 30px（朝矿厅中心方向），在开火之前立即放灯
     const cx = 240;

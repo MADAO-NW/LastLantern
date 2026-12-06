@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import { TUNING, type Tuning } from '../config/tuning';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH, TILE } from '../config/display';
-import { ARENA, COLUMNS, directionTo, distance, normalizeInput, pickEdgePoint } from '../core/geometry';
+import { ARENA, COLUMNS, directionTo, distance, farSide, normalizeInput, pickEdgePoint } from '../core/geometry';
 import { createRng, type Rng } from '../core/rng';
-import { createRunState, damagePlayer, healPlayer, tickRun, type RunState } from '../core/runState';
+import { createRunState, damagePlayer, extractRun, healPlayer, isLive, tickRun, type RunState } from '../core/runState';
+import { createPlanner, stepPlanner, type PlannerState } from '../core/spawnPlanner';
+import { SPAWN_SCRIPT } from '../config/spawnScript';
 import type { LaunchOptions } from '../core/launchOptions';
 import type { LanternEffect } from '../core/lanternState';
 import { addXp, allMaxed, applyUpgrades, draftUpgrades, xpToLevel, type EffectiveTuning } from '../core/upgradeDraft';
@@ -18,6 +20,7 @@ import { createBlockTextures } from '../ui/blockTextures';
 import { registerRunHooks } from '../debug/testHooks';
 import type { HudScene } from './HudScene';
 import type { LevelUpScene } from './LevelUpScene';
+import type { ResultData } from './ResultScene';
 
 // 一局玩法的编排者：创建地图与实体，驱动射击、矿灯、碰撞、受伤、经验升级、刷怪与结束
 export class RunScene extends Phaser.Scene {
@@ -43,6 +46,11 @@ export class RunScene extends Phaser.Scene {
     private now = 0;
     // 正在等待玩家选择升级
     private levelUpOpen = false;
+    private planner: PlannerState;
+    // 升降梯门的撤离触发区（上墙中央）
+    private liftZone: Phaser.GameObjects.Zone;
+    private liftGlow: Phaser.GameObjects.Graphics;
+    private liftDoor: Phaser.GameObjects.Rectangle;
 
     constructor() {
         super('RunScene');
@@ -58,6 +66,7 @@ export class RunScene extends Phaser.Scene {
         this.now = 0;
         this.fireAccumulator = 0;
         this.levelUpOpen = false;
+        this.planner = createPlanner(SPAWN_SCRIPT);
         this.lanternStats = { placed: 0, retrieved: 0, pulses: 0, pulseKills: 0, pulseHits: 0 };
         this.timers = new TimerRegistry(this);
         resetEnemyIds();
@@ -79,16 +88,12 @@ export class RunScene extends Phaser.Scene {
         this.physics.add.overlap(this.sparks, this.enemies, (s, e) => this.onSparkHit(s as Spark, e as Crawler));
         this.physics.add.overlap(this.player, this.enemies, (_p, e) => this.onPlayerTouched(e as Crawler));
         this.physics.add.overlap(this.player, this.shards, (_p, s) => this.onShardPicked(s as XpShard));
-
-        this.spawnCrawler();
+        this.physics.add.overlap(this.player, this.liftZone, () => this.onReachLift());
 
         this.registry.set('phase', 'running');
-        this.scene.launch('HudScene', { run: this.run, xpNeeded: () => this.xpNeeded() });
+        this.scene.launch('HudScene', { run: this.run, xpNeeded: () => this.xpNeeded(), runSeconds: this.base.runSeconds });
         this.scene.bringToTop('HudScene');
 
-        this.input.keyboard!.on('keydown-R', () => {
-            if (this.run.phase === 'lost') this.restartRun();
-        });
 
         if (__TEST_HOOKS__) {
             registerRunHooks({
@@ -105,12 +110,14 @@ export class RunScene extends Phaser.Scene {
     }
 
     update(_time: number, delta: number): void {
-        const dt = tickRun(this.run, delta);
-        if (this.run.phase === 'lost') {
+        const { dt, extractStarted } = tickRun(this.run, delta, this.base.runSeconds);
+        if (!isLive(this.run)) {
             this.player.setVelocity(0, 0);
             return;
         }
         this.now += dt;
+        if (extractStarted) this.onExtractStarted();
+        this.updateSpawning(dt);
 
         const input = this.input2.direction();
         this.player.move(normalizeInput(input.x, input.y), this.tuning.playerSpeed);
@@ -199,10 +206,35 @@ export class RunScene extends Phaser.Scene {
         this.add.rectangle(0, ARENA.y + ARENA.h, GAME_WIDTH, GAME_HEIGHT - ARENA.y - ARENA.h, COLORS.wall).setOrigin(0);
         this.add.rectangle(0, 0, ARENA.x, GAME_HEIGHT, COLORS.wall).setOrigin(0);
         this.add.rectangle(ARENA.x + ARENA.w, 0, GAME_WIDTH - ARENA.x - ARENA.w, GAME_HEIGHT, COLORS.wall).setOrigin(0);
+
+        // 升降梯门：上墙中央，撤离阶段开门亮起；触发区为门前 24×16
+        const gateX = GAME_WIDTH / 2;
+        this.liftGlow = this.add.graphics().setDepth(1).setVisible(false).setBlendMode(Phaser.BlendModes.ADD);
+        this.liftGlow.fillStyle(0xffd27a, 0.5).fillCircle(gateX, ARENA.y + 2, 30);
+        this.liftDoor = this.add.rectangle(gateX, ARENA.y - 8, 24, 14, 0x15121b).setStrokeStyle(1, 0x8a7a5a).setDepth(1);
+        this.liftZone = this.add.zone(gateX, ARENA.y + 8, 24, 16);
+        this.physics.add.existing(this.liftZone, true);
     }
 
-    private spawnCrawler(): void {
-        const p = pickEdgePoint(this.rng, this.player, this.tuning.spawnMinDistance);
+    /**
+     * 按固定时间表刷怪；同侧刷新集中在离玩家较远的一边。
+     */
+    private updateSpawning(dt: number): void {
+        const alive = { crawler: this.enemies.countActive(true), charger: 0 };
+        const result = stepPlanner(this.planner, SPAWN_SCRIPT, this.run.elapsedMs, dt, alive, {
+            runSeconds: this.base.runSeconds,
+            maxEnemies: this.base.maxEnemies,
+            chargers: false
+        });
+        this.planner = result.state;
+        for (const order of result.orders) {
+            const side = order.side === 'same' ? farSide(this.player) : undefined;
+            for (let i = 0; i < order.count; i++) this.spawnCrawler(side);
+        }
+    }
+
+    private spawnCrawler(side?: ReturnType<typeof farSide>): void {
+        const p = pickEdgePoint(this.rng, this.player, this.tuning.spawnMinDistance, side);
         this.enemies.add(new Crawler(this, p.x, p.y, 'block-crawler', this.tuning.crawlerHp));
     }
 
@@ -254,18 +286,17 @@ export class RunScene extends Phaser.Scene {
     }
 
     /**
-     * 击杀：掉落经验晶片、移除敌人并从边缘补一只（M1–M3 规则，M4 起改为时间表刷怪）。
+     * 击杀：掉落经验晶片并移除敌人（补怪由时间表负责）。
      */
     private killEnemy(enemy: Crawler): void {
         const shard = this.shards.get(enemy.x, enemy.y, 'block-shard') as XpShard | null;
         shard?.drop(enemy.x, enemy.y, 1);
         this.enemies.remove(enemy, true, true);
         this.run.stats.kills++;
-        this.spawnCrawler();
     }
 
     private onShardPicked(shard: XpShard): void {
-        if (!shard.active || this.run.phase !== 'running') return;
+        if (!shard.active || !isLive(this.run)) return;
         shard.release();
         this.run.xp = addXp(this.run.xp, shard.value, this.base.xpBase, this.base.xpGrowth);
     }
@@ -278,13 +309,14 @@ export class RunScene extends Phaser.Scene {
      * 有待选升级时暂停本局并打开三选一；全部满级时改为回 1 点生命、不暂停。
      */
     private maybeOpenLevelUp(): void {
-        if (this.levelUpOpen || this.run.xp.pendingLevelUps <= 0 || this.run.phase !== 'running') return;
+        if (this.levelUpOpen || this.run.xp.pendingLevelUps <= 0 || !isLive(this.run)) return;
         if (allMaxed(this.run.levels)) {
             this.run.xp = { ...this.run.xp, pendingLevelUps: this.run.xp.pendingLevelUps - 1 };
             healPlayer(this.run, 1);
             return;
         }
         const choices = draftUpgrades(this.rng, this.run.levels);
+        const phaseBefore = this.run.phase;
         this.levelUpOpen = true;
         this.registry.set('phase', 'levelup');
         this.scene.pause();
@@ -297,7 +329,7 @@ export class RunScene extends Phaser.Scene {
                 this.tuning = applyUpgrades(this.base, this.run.levels);
                 this.run.xp = { ...this.run.xp, pendingLevelUps: this.run.xp.pendingLevelUps - 1 };
                 this.levelUpOpen = false;
-                this.registry.set('phase', 'running');
+                this.registry.set('phase', phaseBefore);
                 this.scene.stop('LevelUpScene');
                 this.scene.resume();
             }
@@ -306,7 +338,7 @@ export class RunScene extends Phaser.Scene {
     }
 
     private onPlayerTouched(enemy: Crawler): void {
-        if (this.run.phase !== 'running' || this.player.isInvulnerable(this.now) || this.options.invincible) return;
+        if (!isLive(this.run) || this.player.isInvulnerable(this.now) || this.options.invincible) return;
         const died = damagePlayer(this.run, 1);
         this.player.startInvulnerable(this.now, this.tuning.invulnerableMs);
         this.cameras.main.shake(80, 0.004);
@@ -314,18 +346,64 @@ export class RunScene extends Phaser.Scene {
         if (died) this.onLost();
     }
 
+    /**
+     * 计时到点：铃声提示、升降梯门打开并亮起，怪物继续追击。
+     */
+    private onExtractStarted(): void {
+        this.registry.set('phase', 'extract');
+        this.liftDoor.setFillStyle(0xffe9a8);
+        this.liftGlow.setVisible(true);
+        this.tweens.add({ targets: this.liftGlow, alpha: 0.35, duration: 500, yoyo: true, repeat: -1 });
+        this.cameras.main.flash(250, 255, 230, 160);
+        (this.scene.get('HudScene') as HudScene).showExtract();
+    }
+
+    private onReachLift(): void {
+        if (!extractRun(this.run)) return;
+        this.finishRun(true);
+    }
+
     private onLost(): void {
-        this.registry.set('phase', 'lost');
-        this.physics.pause();
-        (this.scene.get('HudScene') as HudScene).showLost();
+        this.finishRun(false);
     }
 
     /**
-     * 重开唯一入口：关闭并行 HUD 后重启本场景，create 中全部局内对象重新创建。
+     * 结束一局：停住物理，打开结算页；结算页上的重开 / 回标题都走统一入口。
+     */
+    private finishRun(won: boolean): void {
+        this.registry.set('phase', won ? 'won' : 'lost');
+        this.physics.pause();
+        this.player.setVelocity(0, 0);
+        const data: ResultData = {
+            won,
+            elapsedMs: this.run.elapsedMs,
+            level: this.run.xp.level,
+            kills: this.run.stats.kills,
+            placed: this.lanternStats.placed,
+            retrieved: this.lanternStats.retrieved,
+            pulseKills: this.lanternStats.pulseKills,
+            onRetry: () => this.restartRun(),
+            onQuit: () => this.quitToTitle()
+        };
+        this.scene.launch('ResultScene', data);
+        this.scene.bringToTop('ResultScene');
+    }
+
+    /**
+     * 重开唯一入口：关闭所有并行场景后重启本场景，create 中全部局内对象重新创建。
      */
     restartRun(): void {
+        this.scene.stop('ResultScene');
+        this.scene.stop('LevelUpScene');
         this.scene.stop('HudScene');
         this.scene.restart();
+    }
+
+    quitToTitle(): void {
+        this.scene.stop('ResultScene');
+        this.scene.stop('LevelUpScene');
+        this.scene.stop('HudScene');
+        this.scene.start('TitleScene');
     }
 
     private snapshot(): Record<string, unknown> {
@@ -370,7 +448,8 @@ export class RunScene extends Phaser.Scene {
                 charge: Number(this.lantern.state.charge.toFixed(3))
             },
             lanternStats: { ...this.lanternStats },
-            runSeconds: this.base.runSeconds
+            runSeconds: this.base.runSeconds,
+            lift: { x: GAME_WIDTH / 2, y: ARENA.y + 8 }
         };
     }
 }
