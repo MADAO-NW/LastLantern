@@ -9,6 +9,6 @@
 ## Generated content / 生成内容说明
 
 - **Code**: the game code, tests and build scripts were written by an AI coding agent under the direction of the project owner.
-- **Graphics**: lantern glow, pulse rings, charge telegraphs, damage indicators, the lantern pointer and the lift glow are drawn procedurally in code at runtime. No AI-generated images are included.
+- **Graphics**: lantern glow, pulse rings, charge telegraphs, damage indicators, the lantern pointer and the lift glow are drawn procedurally in code at runtime. The itch.io cover `docs/itch/cover.png` is composed by `scripts/make-cover.mjs` from the same 0x72 atlas and Fusion Pixel font. No AI-generated images are included.
 - **Audio**: all sound effects are synthesized at runtime with the Web Audio API. No audio files are included.
-- **Text**: English and Chinese UI strings were written by the AI coding agent.
+- **Text**: English and Chinese UI strings and the itch.io store page copy were written by the AI coding agent.

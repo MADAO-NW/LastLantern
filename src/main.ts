@@ -42,7 +42,8 @@ const game = new Phaser.Game({
         default: 'arcade',
         arcade: { gravity: { x: 0, y: 0 }, fixedStep: true, fps: 60, debug: false }
     },
-    input: { keyboard: { capture: [] } },
+    // 全局捕获方向键与空格：游戏嵌在 itch.io 等页面的 iframe 中时，任何场景（含标题页）按下都不会滚动外层页面
+    input: { keyboard: { capture: [32, 37, 38, 39, 40] } },
     scene: [BootScene, TitleScene, RunScene, HudScene, LevelUpScene, ResultScene, PauseScene]
 });
 

@@ -48,8 +48,10 @@ npm run check        # typecheck → unit tests → production build → dist ch
 | `npm run test:e2e` | Test build into `dist-test/`, then Playwright in Chromium and WebKit |
 | `npm run screenshots` | Regenerate the six delivery screenshots in `docs/screenshots/` (not part of `check`) |
 | `npm run atlas` | Regenerate `public/assets/atlas.json` from the original asset zip in `assets-src/` (only needed when the frame list changes) |
+| `npm run package:itch` | Production build + dist check, then zip `dist/` into `artifacts/itch/last-lantern-v<version>-html5.zip` (`index.html` at the zip root) and validate it against itch.io's limits and case-sensitive paths |
+| `npm run cover` | Regenerate the itch.io cover `docs/itch/cover.png` (630×500) from the game's own atlas and font |
 
-Current gate: 54 unit tests and 37 browser tests (each run in Chromium and WebKit), including a full six-minute run, pause/visibility handling, bilingual UI and a world-bounds regression test.
+Current gate: 54 unit tests and 43 browser tests (each run in Chromium and WebKit), including a full six-minute run, pause/visibility handling, bilingual UI, a world-bounds regression test and an itch.io-style cross-site iframe embed (960×540 scaling, no parent-page scrolling, auto-pause on focus loss).
 
 E2E tests drive the real game with keyboard input and a virtual clock (`page.clock`), so a six-minute run completes in seconds. Test builds expose a read-only `window.__LL__` snapshot and accept `?seed=`, `?runSeconds=`, `?invincible=1`, `?locale=` and `?skipTitle=1`; production builds ignore these.
 
@@ -71,8 +73,8 @@ src/
 tests/
   unit/        Vitest
   e2e/         Playwright (Chromium + WebKit)
-scripts/       atlas builder, font coverage reader, dist checker
-docs/          screenshots and the manual acceptance checklist
+scripts/       atlas builder, font coverage reader, dist checker, itch packager, cover generator
+docs/          screenshots, the manual acceptance checklist and itch.io release material (docs/itch/)
 ```
 
 ## Screenshots / 截图
@@ -88,6 +90,10 @@ Regenerate with `npm run screenshots` (fixed seed, Chromium).
 ## Manual acceptance / 手动验收
 
 Things automation can't judge (feel, readability, real Safari, sound) are listed in [docs/manual-checklist.md](docs/manual-checklist.md).
+
+## itch.io release / 上架
+
+Step-by-step upload guide (Chinese): [docs/itch/upload-guide.md](docs/itch/upload-guide.md). Store page copy, tags and embed settings: [docs/itch/store-page.md](docs/itch/store-page.md). Playtest sheet: [docs/itch/playtest-sheet.md](docs/itch/playtest-sheet.md).
 
 ## Credits
 

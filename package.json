@@ -16,7 +16,9 @@
     "check:dist": "node scripts/check-dist.mjs",
     "check": "npm run typecheck && npm run test:unit && npm run build && npm run check:dist && npm run test:e2e",
     "atlas": "node scripts/build-atlas.mjs",
-    "screenshots": "npm run build:test && playwright test --grep @screenshots --project=chromium"
+    "screenshots": "npm run build:test && playwright test --grep @screenshots --project=chromium",
+    "package:itch": "npm run build && npm run check:dist && node scripts/package-itch.mjs",
+    "cover": "node scripts/make-cover.mjs"
   },
   "dependencies": {
     "phaser": "4.2.1"

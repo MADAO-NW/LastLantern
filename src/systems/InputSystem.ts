@@ -17,8 +17,6 @@ export class InputSystem {
         kb.on('keydown-SPACE', (event: KeyboardEvent) => {
             if (!event.repeat) this.spaceLatched = true;
         });
-        // 阻止方向键与空格滚动页面
-        kb.addCapture([K.UP, K.DOWN, K.LEFT, K.RIGHT, K.SPACE]);
     }
 
     /**
